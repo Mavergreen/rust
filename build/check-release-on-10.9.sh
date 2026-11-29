@@ -109,7 +109,7 @@ gh_pkg() {
 clang22() {
   if [ -x "$C22/bin/clang++" ]; then
     [ -d "$C22/SDKs/MacOSX10.9.sdk" ] && return 0
-    echo "clang22 is installed without its 10.9 SDK: run sudo longboat install 10.9"; return 1
+    echo "clang22 is installed without its 10.9 SDK: run sudo longboat sdk install 10.9"; return 1
   fi
   if [ ! -d "$MG/longboat" ]; then
     lb_tag="$(tr -d ' \t\n' < "$ROOT/components/longboat/version")"
@@ -117,9 +117,9 @@ clang22() {
     sudo installer -pkg "$lb" -target / || return 1
     : > "$w/installed-longboat"
   fi
-  if [ ! -d "$MG/sdk109" ]; then
-    sudo "$MG/bin/longboat" install 10.9 || return 1
-    : > "$w/installed-sdk109"
+  if [ ! -d "$MG/sdk10-9" ]; then
+    sudo "$MG/bin/longboat" sdk install 10.9 || return 1
+    : > "$w/installed-sdk10-9"
   fi
   ct="$(tr -d ' \t\n' < "$ROOT/components/clang22/version")"
   cp="$(gh_pkg clang-22 "$ct" "mavericks-clang-22-native-$ct.pkg" "clang-22-native-$ct.pkg")" || return 1
@@ -148,7 +148,7 @@ minos_sdk() {
 }
 uninstall_clang22() {
   _rc=0
-  for _p in clang22 sdk109 longboat; do
+  for _p in clang22 sdk10-9 longboat; do
     [ -f "$w/installed-$_p" ] || continue
     sudo /usr/local/bin/mavergreen uninstall "$_p" || _rc=1
   done

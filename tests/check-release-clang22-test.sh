@@ -20,7 +20,7 @@ scenario() {  # scenario NAME PREINSTALLED CLANG_INSTALL_RC -> prints the sudo l
       echo "$*" >> "$LOG"
       case "$*" in
         "installer -pkg $w/longboat.pkg -target /") mkdir -p "$MG/longboat" ;;
-        "$MG/bin/longboat install 10.9") mkdir -p "$MG/sdk109" ;;
+        "$MG/bin/longboat sdk install 10.9") mkdir -p "$MG/sdk10-9" ;;
         "installer -pkg $w/clang-22.pkg -target /")
           [ "$crc" = 0 ] || return 1; mkdir -p "$C22/bin" "$C22/SDKs/MacOSX10.9.sdk"; : > "$C22/bin/clang++"; chmod +x "$C22/bin/clang++" ;;
       esac
@@ -33,13 +33,15 @@ scenario() {  # scenario NAME PREINSTALLED CLANG_INSTALL_RC -> prints the sudo l
 }
 
 got="$(scenario fresh "" 0)"
-[ "$got" = "clang22 sdk109 longboat " ] || fail "a fresh box: the run removes everything it installed, got '$got'"
+[ "$got" = "clang22 sdk10-9 longboat " ] || fail "a fresh box: the run removes everything it installed, got '$got'"
 lbv="$(tr -d ' \t\n' < "$ROOT/components/longboat/version")"
 grep -qx "longboat $lbv longboat-$lbv.pkg" "$t/fresh/gh" \
   || fail "Longboat comes from the pin in components/longboat/version, never whatever release is newest (asked for: $(grep longboat "$t/fresh/gh"))"
-got="$(scenario haslb "longboat sdk109" 0)"
-[ "$got" = "clang22 " ] || fail "Longboat and sdk109 the user already had must survive the check, got '$got'"
+got="$(scenario haslb "longboat sdk10-9" 0)"
+[ "$got" = "clang22 " ] || fail "Longboat and sdk10-9 the user already had must survive the check, got '$got'"
 grep -q 'installer -pkg .*longboat' "$t/haslb/log" && fail "an installed Longboat must not be reinstalled"
 got="$(scenario c22fails "" 1)"
-[ "$got" = "sdk109 longboat " ] || fail "a failed clang22 install still cleans up the Longboat and sdk109 this run installed, got '$got'"
+[ "$got" = "sdk10-9 longboat " ] || fail "a failed clang22 install still cleans up the Longboat and sdk10-9 this run installed, got '$got'"
+got="$(scenario oldsdk "longboat sdk109" 0)"
+[ "$got" = "clang22 sdk10-9 " ] || fail "an SDK left under its earlier name sdk109 does not satisfy clang22 .35, which needs sdk10-9, got '$got'"
 echo "OK check-release-clang22-test"

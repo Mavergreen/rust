@@ -205,7 +205,7 @@ pin_linux_build_sdk() {
 }
 
 # platform: clang-22's clang.cfg looks for <bin>/../SDKs/MacOSX10.9.sdk; its pkg ships SDKs as a link
-#           into Longboat's sdk109, which dangles in a prefix copied out of the pkg
+#           into Longboat's sdk10-9, which dangles in a prefix copied out of the pkg
 populate_clang_sdk() {
   [ -h "$1/SDKs" ] && rm -f "$1/SDKs"
   mkdir -p "$1/SDKs"; ln -sfn "$2" "$1/SDKs/MacOSX10.9.sdk"
