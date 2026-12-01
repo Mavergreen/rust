@@ -48,14 +48,16 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           LOCAL_RELEASE: ${{ inputs.local_release }}
-          RECOVER_RELEASE_24: ${{ inputs.recover_release_24 }}
+          # spec: build/recover-release.py validate -- the repair PR needs the same proven binaries;
+          #       only the named in-repo branch opts in automatically, and every non-main ref stays unsigned.
+          RECOVER_RELEASE_24: ${{ inputs.recover_release_24 || (github.event_name == 'pull_request' && github.head_ref == 'fix/recover-release-24' && github.event.pull_request.head.repo.full_name == github.repository) }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
           recover=no
           if [ "$RECOVER_RELEASE_24" = true ]; then
-            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || exit 1
+            case "$GITHUB_EVENT_NAME" in workflow_dispatch|pull_request) : ;; *) exit 1 ;; esac
             mode=local
             recover=yes
           fi

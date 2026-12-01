@@ -26,6 +26,15 @@ class RecoveryTest(unittest.TestCase):
         return r.validate(kw.get('version', r.VERSION), self.run, self.jobs, self.artifacts,
                           kw.get('changed', ['release-notes/' + r.VERSION + '/changes/longboat-sdk']))
 
+    def test_repair_pr_uses_the_same_proven_artifacts_without_publishing(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/release.yml').read_text()
+        recovery = next(line for line in workflow.splitlines() if 'RECOVER_RELEASE_24:' in line)
+        self.assertIn("github.event_name == 'pull_request'", recovery)
+        self.assertIn("github.head_ref == 'fix/recover-release-24'", recovery)
+        self.assertIn('github.event.pull_request.head.repo.full_name == github.repository', recovery)
+        self.assertIn('*) rel=no', workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow.split("  modern-smoke:", 1)[1].split("    runs-on:", 1)[0])
+
     def test_accepts_proven_binaries_with_notes_repair(self):
         self.validate()
 
