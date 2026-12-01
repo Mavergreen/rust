@@ -80,7 +80,10 @@ jobs:
           esac
           if [ "$recover" = yes ]; then
             python3 build/recover-release.py check "$full"
-            sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" --strict-host
+            # spec: build/recover-release.py PROOFS -- unchanged suites passed with the original build;
+            #       its llvm-dis is not an artifact, so freshly test the recovery code and job graph here.
+            sh tests/recover-release-test.sh
+            sh tests/workflow-invariants-test.sh
           fi
           { echo "full=$full"; echo "release=$rel"; echo "mode=$mode"; echo "recover=$recover"; } >> "$GITHUB_OUTPUT"
           echo "version=$full publish=$rel mode=$mode"
