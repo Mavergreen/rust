@@ -11,6 +11,10 @@ on:
         description: "Cut a -mavericks.(N+1) repackage of the current upstream"
         type: boolean
         default: false
+      recover_release_24:
+        description: "Recover .24 using digest-verified binaries from run 46585114249 (no changed build inputs)"
+        type: boolean
+        default: false
       reconcile:
         description: "Set by the nightly reconcile backstop"
         type: boolean
@@ -27,11 +31,13 @@ concurrency:
 
 jobs:
   ver:
+    permissions: { contents: read, actions: read }
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.full }}
       publish: ${{ steps.ver.outputs.release }}
       mode: ${{ steps.ver.outputs.mode }}
+      recover: ${{ steps.ver.outputs.recover }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
@@ -42,10 +48,19 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           LOCAL_RELEASE: ${{ inputs.local_release }}
+          # spec: build/recover-release.py validate -- the repair PR needs the same proven binaries;
+          #       only the named in-repo branch opts in automatically, and every non-main ref stays unsigned.
+          RECOVER_RELEASE_24: ${{ inputs.recover_release_24 || (github.event_name == 'pull_request' && github.head_ref == 'fix/recover-release-24' && github.event.pull_request.head.repo.full_name == github.repository) }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          recover=no
+          if [ "$RECOVER_RELEASE_24" = true ]; then
+            case "$GITHUB_EVENT_NAME" in workflow_dispatch|pull_request) : ;; *) exit 1 ;; esac
+            mode=local
+            recover=yes
+          fi
           full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product rust --mode "$mode")"
           if [ "$mode" = local ] || [ -z "$(git tag --list "$full")" ]; then rel=yes; else rel=no; fi
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
@@ -63,7 +78,14 @@ jobs:
               fi ;;
             *) rel=no ;;
           esac
-          { echo "full=$full"; echo "release=$rel"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          if [ "$recover" = yes ]; then
+            python3 build/recover-release.py check "$full"
+            # spec: build/recover-release.py PROOFS -- unchanged suites passed with the original build;
+            #       its llvm-dis is not an artifact, so freshly test the recovery code and job graph here.
+            sh tests/recover-release-test.sh
+            sh tests/workflow-invariants-test.sh
+          fi
+          { echo "full=$full"; echo "release=$rel"; echo "mode=$mode"; echo "recover=$recover"; } >> "$GITHUB_OUTPUT"
           echo "version=$full publish=$rel mode=$mode"
 
   # spec: shipyard SKILL.md "Versioning" -- every macOS job and publish need this check of ver's version
@@ -84,7 +106,8 @@ jobs:
             --publishing ${{ needs.ver.outputs.publish == 'yes' && github.ref == 'refs/heads/main' && 'yes' || 'no' }}
 
   build-native:
-    needs: ver
+    needs: [ver, version-check]
+    permissions: { contents: read, actions: read }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     # platform: only an explicit bash shell runs with pipefail, and the build pipes into tee
@@ -100,22 +123,36 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
+      # spec: build/recover-release.py RUN, SHA and ARTIFACTS -- exact immutable ZIP digests and prior
+      #       successful proofs replace rebuilding only; all release/runtime gates run again.
+      - name: Recover the proven .24 artifacts
+        if: needs.ver.outputs.recover == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_VERSION: ${{ needs.ver.outputs.version }}
+        run: |
+          python3 build/recover-release.py download "$RECOVERY_VERSION" dist-native dist
       - uses: ./.github/actions/build-setup
+        if: needs.ver.outputs.recover != 'yes'
         with: { version: "${{ needs.ver.outputs.version }}" }
       - name: Record the pre-build tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
       - name: Ensure ccache and ninja
+        if: needs.ver.outputs.recover != 'yes'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ccache ninja-build
           cmake --version | head -1; ninja --version; make --version | head -1; ccache --version | head -1
       - name: Restore ccache
+        if: needs.ver.outputs.recover != 'yes'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
           key: ccache-native-linux-${{ hashFiles('UPSTREAM_VERSION', 'components/**', '!components/longboat/**', 'build/lib-rust.sh', 'build/build-*.sh') }}
           restore-keys: ccache-native-linux-
       - name: Build
+        if: needs.ver.outputs.recover != 'yes'
         id: build
         run: |
           ccache -z
@@ -126,18 +163,21 @@ jobs:
       # spec: docs/superpowers/specs/2026-09-25-rust-plan3b-release-design.md "Caching" -- a cache key
       #       can't be overwritten, so a run that fails or times out saves under a per-run key
       - name: Save ccache even when the build or a later step fails
-        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        if: ${{ always() && needs.ver.outputs.recover != 'yes' && steps.build.outcome != 'skipped' }}
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
           key: ccache-native-linux-${{ hashFiles('UPSTREAM_VERSION', 'components/**', '!components/longboat/**', 'build/lib-rust.sh', 'build/build-*.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package
+        if: needs.ver.outputs.recover != 'yes'
         run: sh build/package-native-pkg.sh 2>&1 | tee "$RUNNER_TEMP/package-native.log"
       - uses: ./.github/actions/build-report
-        if: always()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (always()) }}
       - name: The build and packager logs show no xcrun, /usr/bin/clang or pkgutil
+        if: needs.ver.outputs.recover != 'yes'
         run: sh build/assert-no-apple-host-tools.sh "$RUNNER_TEMP/build-native.log" "$RUNNER_TEMP/package-native.log"
       - name: Tests, with the stage
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" --strict-host
       - uses: actions/upload-artifact@v7
         with:
@@ -147,16 +187,17 @@ jobs:
             dist/*.pkg
             dist/build-info-*.txt
       - name: The build logs, when the job fails
-        if: failure()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (failure()) }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-native
           path: ${{ runner.temp }}/*.log
       - name: The build must not have written into the source tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
-
   build-cross:
-    needs: ver
+    needs: [ver, version-check]
+    permissions: { contents: read, actions: read }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     # platform: only an explicit bash shell runs with pipefail, and the build pipes into tee
@@ -172,16 +213,29 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
+      # spec: build/recover-release.py RUN, SHA and ARTIFACTS -- exact immutable ZIP digests and prior
+      #       successful proofs replace rebuilding only; all release/runtime gates run again.
+      - name: Recover the proven .24 artifacts
+        if: needs.ver.outputs.recover == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_VERSION: ${{ needs.ver.outputs.version }}
+        run: |
+          python3 build/recover-release.py download "$RECOVERY_VERSION" dist-cross dist
       - uses: ./.github/actions/build-setup
+        if: needs.ver.outputs.recover != 'yes'
         with: { version: "${{ needs.ver.outputs.version }}" }
       - name: Record the pre-build tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
       - name: Ensure ccache and ninja
+        if: needs.ver.outputs.recover != 'yes'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ccache ninja-build
           cmake --version | head -1; ninja --version; make --version | head -1; ccache --version | head -1
       - name: Restore ccache
+        if: needs.ver.outputs.recover != 'yes'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
@@ -190,6 +244,7 @@ jobs:
             ccache-cross-linux-
             ccache-native-linux-
       - name: Build
+        if: needs.ver.outputs.recover != 'yes'
         id: build
         run: |
           ccache -z
@@ -200,18 +255,21 @@ jobs:
       # spec: docs/superpowers/specs/2026-09-25-rust-plan3b-release-design.md "Caching" -- a cache key
       #       can't be overwritten, so a run that fails or times out saves under a per-run key
       - name: Save ccache even when the build or a later step fails
-        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        if: ${{ always() && needs.ver.outputs.recover != 'yes' && steps.build.outcome != 'skipped' }}
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
           key: ccache-cross-linux-${{ hashFiles('UPSTREAM_VERSION', 'components/**', '!components/longboat/**', 'build/lib-rust.sh', 'build/build-*.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package
+        if: needs.ver.outputs.recover != 'yes'
         run: sh build/package-cross-pkg.sh 2>&1 | tee "$RUNNER_TEMP/package-cross.log"
       - uses: ./.github/actions/build-report
-        if: always()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (always()) }}
       - name: The build and packager logs show no xcrun, /usr/bin/clang or pkgutil
+        if: needs.ver.outputs.recover != 'yes'
         run: sh build/assert-no-apple-host-tools.sh "$RUNNER_TEMP/build-cross.log" "$RUNNER_TEMP/package-cross.log"
       - name: Tests, with the stage
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" --strict-host
       - uses: actions/upload-artifact@v7
         with:
@@ -221,17 +279,19 @@ jobs:
             dist/*.pkg
             dist/build-info-*.txt
       - name: The build logs, when the job fails
-        if: failure()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (failure()) }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-cross
           path: ${{ runner.temp }}/*.log
       - name: The build must not have written into the source tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   # spec: .superpowers/plans/2026-10-24-macos-runner-exit/06-rust-and-codex-cli.md D7 (shipyard) -- the Linux tarball is built and smoked inside clang-22's pinned base image, the family's glibc floor
   build-linux:
-    needs: ver
+    needs: [ver, version-check]
+    permissions: { contents: read, actions: read }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     # platform: only an explicit bash shell runs with pipefail, and the build pipes into tee
@@ -247,13 +307,26 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
+      # spec: build/recover-release.py RUN, SHA and ARTIFACTS -- exact immutable ZIP digests and prior
+      #       successful proofs replace rebuilding only; all release/runtime gates run again.
+      - name: Recover the proven .24 artifacts
+        if: needs.ver.outputs.recover == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_VERSION: ${{ needs.ver.outputs.version }}
+        run: |
+          python3 build/recover-release.py download "$RECOVERY_VERSION" dist-linux dist
+          python3 build/recover-release.py download "$RECOVERY_VERSION" vm-probe "$RUNNER_TEMP"
       - uses: ./.github/actions/build-setup
+        if: needs.ver.outputs.recover != 'yes'
         with: { version: "${{ needs.ver.outputs.version }}" }
       - name: Record the pre-build tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
       # platform: the container sees the checkout, shipyard and the work volume at their runner paths, so
       #           a path one step records is the path the next one reads
       - name: clang-22's pinned Linux base image
+        if: needs.ver.outputs.recover != 'yes'
         run: |
           pin="$(tr -d ' \t\n' < components/clang22/version)"
           c="$RUNNER_TEMP/clang-22"
@@ -268,12 +341,14 @@ jobs:
           } >> "$GITHUB_ENV"
           docker build -q --build-arg BASE=clang22-linux-base -t rust-linux-build build/linux
       - name: Restore ccache
+        if: needs.ver.outputs.recover != 'yes'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
           key: ccache-linux-hosted-${{ hashFiles('UPSTREAM_VERSION', 'components/**', '!components/longboat/**', 'build/lib-rust.sh', 'build/build-*.sh', 'build/linux/Dockerfile') }}
           restore-keys: ccache-linux-hosted-
       - name: Build
+        if: needs.ver.outputs.recover != 'yes'
         id: build
         run: |
           date -u +%s > "$RUNNER_TEMP/start"
@@ -287,25 +362,28 @@ jobs:
       # spec: docs/superpowers/specs/2026-09-25-rust-plan3b-release-design.md "Caching" -- a cache key
       #       can't be overwritten, so a run that fails or times out saves under a per-run key
       - name: Save ccache even when the build or a later step fails
-        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        if: ${{ always() && needs.ver.outputs.recover != 'yes' && steps.build.outcome != 'skipped' }}
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
           key: ccache-linux-hosted-${{ hashFiles('UPSTREAM_VERSION', 'components/**', '!components/longboat/**', 'build/lib-rust.sh', 'build/build-*.sh', 'build/linux/Dockerfile') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package
+        if: needs.ver.outputs.recover != 'yes'
         run: |
           docker run --rm --user "$(id -u):$(id -g)" $DOCKER_MOUNTS \
             -e SHIPYARD_SCRIPTS="$SHIPYARD_REAL" -e MAVERICKS_WORK -e HOME="$MAVERICKS_WORK/home" \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
             -e GITHUB_EVENT_NAME rust-linux-build sh build/package-linux.sh 2>&1 | tee "$RUNNER_TEMP/package-linux.log"
       - uses: ./.github/actions/build-report
-        if: always()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (always()) }}
         with:
           ccache-stats: docker run --rm --user "$(id -u):$(id -g)" -v "$CCACHE_DIR:$CCACHE_DIR" -e CCACHE_DIR rust-linux-build ccache -sv
       - name: The build and packager logs show no xcrun, /usr/bin/clang or pkgutil
+        if: needs.ver.outputs.recover != 'yes'
         run: sh build/assert-no-apple-host-tools.sh "$RUNNER_TEMP/build-linux.log" "$RUNNER_TEMP/package-linux.log"
       # spec: .superpowers/plans/2026-10-24-macos-runner-exit/06-rust-and-codex-cli.md D10 (shipyard) -- the 10.9 program the smoke builds with the tarball's rustc is vm-test's probe
       - name: Smoke on clang-22's base image, keeping its 10.9 program for vm-test
+        if: needs.ver.outputs.recover != 'yes'
         run: |
           tb="$(echo "$GITHUB_WORKSPACE"/dist/rust-*-linux-x86_64.tar.gz)"
           [ -f "$tb" ] || { echo "::error::no single Linux tarball in dist/: $tb"; exit 1; }
@@ -328,12 +406,13 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/vm-probe.tar
       - name: The build logs, when the job fails
-        if: failure()
+        if: ${{ needs.ver.outputs.recover != 'yes' && (failure()) }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-linux
           path: ${{ runner.temp }}/*.log
       - name: The build must not have written into the source tree
+        if: needs.ver.outputs.recover != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   # spec: .superpowers/plans/2026-10-24-macos-runner-exit/06-rust-and-codex-cli.md D9 (shipyard) -- the one macOS job: the
