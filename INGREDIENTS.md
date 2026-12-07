@@ -184,6 +184,10 @@ publishes checksums → no hand-maintained hash; a Renovate bump only moves the 
 - patch-libgit2-stransport: patches/0002-libgit2-stransport-finish-handshake-after-server-auth.patch
 - patch-rustc-target: patches/0003-rustc-target-macos-10.9-core2.patch
 
+## Trust
+
+- trust: deviates: cargo uses the OS verifier, no ca-certs bundle half (QUEUE NEW)
+
 ## Conformance deviations
 
 - python3: x.py, Rust's own build driver, is Python; a native 10.9 build takes python3 from pkgsrc. No alternative exists upstream.
