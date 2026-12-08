@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       reconcile:
-        description: "Set by the nightly reconcile backstop"
+        description: "Set by the nightly reconcile backstop; decided like a push (release-decision.sh)"
         type: boolean
         default: false
 
@@ -42,8 +42,6 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Mavergreen/shipyard/.github/actions/install@v1
-      # spec: shipyard SKILL.md "A release is a declared state, not an event" -- a dispatch publishes only if release-needed.sh
-      #       still says PUBLISH; only refs/heads/main publishes, so a dispatch on a branch is a dry run
       - id: ver
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -54,30 +52,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          # spec: SKILL.md "A release is a declared state, not an event" -- one decision for push, dispatch
+          #       and reconcile alike (shipyard QUEUE 230, release-decision.sh)
+          sh "$SHIPYARD_SCRIPTS/release-decision.sh" --product rust --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/decision"
+          echo "::notice title=release decision::$(tr '\n' ' ' < "$RUNNER_TEMP/decision")"   # an annotation shows before the run ends
+          cat "$RUNNER_TEMP/decision"
+          get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/decision"; }
+          full="$(get version)"; rel="$(get publish)"; mode="$(get mode)"
           recover=no
           if [ "$RECOVER_RELEASE_24" = true ]; then
             case "$GITHUB_EVENT_NAME" in workflow_dispatch|pull_request) : ;; *) exit 1 ;; esac
-            mode=local
+            # spec: build/recover-release.py -- the recovery republishes in local mode, from main only
             recover=yes
+            mode=local
+            full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product rust --mode "$mode")"
+            if [ "$GITHUB_REF" = refs/heads/main ]; then rel=yes; else rel=no; fi
           fi
-          full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product rust --mode "$mode")"
-          if [ "$mode" = local ] || [ -z "$(git tag --list "$full")" ]; then rel=yes; else rel=no; fi
-          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
-            push:refs/heads/main) : ;;
-            workflow_dispatch:refs/heads/main)
-              if [ "$mode" = auto ] && [ "$rel" != yes ]; then
-                digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
-                answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$full" --repo "$GITHUB_REPOSITORY")"
-                echo "release-needed: $answer"
-                if [ "$answer" = PUBLISH ]; then
-                  mode=local
-                  full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product rust --mode "$mode")"
-                  rel=yes
-                fi
-              fi ;;
-            *) rel=no ;;
-          esac
           if [ "$recover" = yes ]; then
             python3 build/recover-release.py check "$full"
             # spec: build/recover-release.py PROOFS -- unchanged suites passed with the original build;
