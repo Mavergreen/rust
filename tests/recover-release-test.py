@@ -32,7 +32,7 @@ class RecoveryTest(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request'", recovery)
         self.assertIn("github.head_ref == 'fix/recover-release-24'", recovery)
         self.assertIn('github.event.pull_request.head.repo.full_name == github.repository', recovery)
-        self.assertIn('*) rel=no', workflow)
+        self.assertIn('if [ "$GITHUB_REF" = refs/heads/main ]; then rel=yes; else rel=no; fi', workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow.split("  modern-smoke:", 1)[1].split("    runs-on:", 1)[0])
 
     def test_accepts_proven_binaries_with_notes_repair(self):
