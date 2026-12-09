@@ -53,6 +53,12 @@ rewritten (`build/rehash-vendored.sh`), since cargo refuses a vendored file that
   reports. Exit: upstream rustc lowers
   the x86_64 macOS floor to 10.9 and the CPU to core2 (or the floor rises past the last
   Merom-capable macOS).
+- `0004-rustc-main-drop-unused-crate-dependencies-expectation.patch`: the build bootstraps with
+  the official rustc and cargo of the same version (`local-rebuild`). Cargo 1.100 took over
+  unused-dependency reporting, so rustc 1.100's `#![expect(unused_crate_dependencies)]` in
+  `compiler/rustc/src/main.rs` goes unfulfilled, and the build denies warnings. The patch is
+  upstream's own removal of that line (rust-lang/rust daa24324904f). Exit: drop the patch when
+  `UPSTREAM_VERSION` contains daa24324904f (1.101 does).
 
 ## Check-only pins
 
@@ -183,6 +189,7 @@ publishes checksums → no hand-maintained hash; a Renovate bump only moves the 
 - patch-std-main-stack: patches/0001-std-macos-main-thread-stack-size-from-rlimit.patch
 - patch-libgit2-stransport: patches/0002-libgit2-stransport-finish-handshake-after-server-auth.patch
 - patch-rustc-target: patches/0003-rustc-target-macos-10.9-core2.patch
+- patch-rustc-main-expect: patches/0004-rustc-main-drop-unused-crate-dependencies-expectation.patch
 
 ## Trust
 
