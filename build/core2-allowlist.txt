@@ -18,6 +18,8 @@
 <memchr::arch::x86_64::avx2::packedpair::Finder>::find_impl
 <memchr::arch::x86_64::avx2::packedpair::Finder>::find_prefilter_impl
 <memchr::arch::x86_64::avx2::packedpair::Finder>::with_pair_impl
+<twox_hash::xxhash3::streaming::RawHasherCore<_>>::finish::do_avx2::<alloc::boxed::Box<[u8]>, twox_hash::xxhash3_128::Finalize128>
+<twox_hash::xxhash3::streaming::RawHasherCore<_>>::write::do_avx2::<alloc::boxed::Box<[u8]>>
 <zlib_rs::crc32::pclmulqdq::Accumulator>::finish
 <zlib_rs::crc32::pclmulqdq::Accumulator>::fold_help::<false>
 <zlib_rs::crc32::pclmulqdq::Accumulator>::fold_help::<true>

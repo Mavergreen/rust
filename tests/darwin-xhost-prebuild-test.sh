@@ -23,6 +23,7 @@ stub "$t/bin/python3" '{ echo "args=$*"; echo "SDKROOT=${SDKROOT-unset}"
   echo "LINUX_HOST_CC=${LINUX_HOST_CC-unset}"; echo "CC=${CC-unset}"; echo "RUSTFLAGS_BOOTSTRAP=${RUSTFLAGS_BOOTSTRAP-unset}"
   echo "CFLAGS_ARM64=${CFLAGS_aarch64_apple_darwin-unset}"; echo "CXXFLAGS_ARM64=${CXXFLAGS_aarch64_apple_darwin-unset}"
   echo "TOOLCHAIN_ARM64=${CMAKE_TOOLCHAIN_FILE_aarch64_apple_darwin-unset}"
+  echo "LIBZ_SYS_STATIC=${LIBZ_SYS_STATIC-unset}"
   echo "CMAKE=$CMAKE"; } > "$CAPTURE"; cp bootstrap.toml "$CAPTURE.toml"; exit 3'
 for b in clang clang++ llvm-ar llvm-ranlib llvm-otool llvm-nm llvm-strings llvm-install-name-tool; do stub "$t/c22/bin/$b" 'exit 0'; done
 stub "$t/c22/bin/llvm-lipo" 'echo "Non-fat file: $2 is architecture: x86_64"'
@@ -70,7 +71,9 @@ for v in native cross; do
     || fail "$v: cmake on a Mac is shipyard-cmake"
 done
 grep -q 'host = \["x86_64-apple-darwin"\]' "$t/native.env.toml" || fail "native: hosts x86_64-apple-darwin"
+grep -qx 'LIBZ_SYS_STATIC=1' "$t/native.env" || fail "native: LIBZ_SYS_STATIC=1 (10.9's zlib 1.2.5 lacks z_const, which cargo's libssh2-sys needs)"
 grep -q 'host = \["aarch64-apple-darwin"\]' "$t/cross.env.toml" || fail "cross: hosts aarch64-apple-darwin"
+grep -qx 'LIBZ_SYS_STATIC=unset' "$t/cross.env" || fail "cross: arm64 uses the 11.3 SDK's zlib, so LIBZ_SYS_STATIC stays unset"
 W="$t/work/work-cross"
 sed -n '/^\[target\.aarch64-apple-darwin\]$/,/^\[/p' "$t/cross.env.toml" > "$t/cross.arm64"
 for l in "cc = \"$W/bin/cc-arm64-pinned\"" "cxx = \"$W/bin/c++-arm64-pinned\"" "linker = \"$W/bin/cc-arm64-pinned\""; do
