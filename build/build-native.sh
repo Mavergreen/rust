@@ -52,11 +52,15 @@ CMAKE_BIN="$(cmake_shim_dir "$WORK/cmake-bin")"
 
 # platform: the cmake crate (which bootstrap drives LLVM through) reads
 #           CMAKE_TOOLCHAIN_FILE_<target, dashes as underscores> before CMAKE_TOOLCHAIN_FILE
+# platform: 10.9's zlib is 1.2.5, which lacks z_const; cargo's vendored libssh2-sys (0.3.4+ in
+#           1.100+) requires it, so libz-sys compiles its vendored zlib statically and passes its
+#           headers through DEP_Z_INCLUDE
 ( cd "$SRC" && PATH="$MAKE_BIN:$CMAKE_BIN:$PATH" CMAKE="$CMAKE_BIN/cmake" \
     DESTDIR="$NATIVE_STAGE_ROOT" \
     MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
     CMAKE_TOOLCHAIN_FILE_x86_64_apple_darwin="$WORK/x86_64-10.9.cmake" \
     PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig PKG_CONFIG_PATH= \
+    LIBZ_SYS_STATIC=1 \
     CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER="$CLANGDIR/bin/clang++" \
     python3 x.py install -j "$JOBS" )
 
