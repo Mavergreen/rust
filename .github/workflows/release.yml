@@ -323,6 +323,7 @@ jobs:
           git clone -q --depth 1 --branch "$pin" --filter=blob:none --sparse https://github.com/Mavergreen/clang-22.git "$c"
           git -C "$c" sparse-checkout set build/linux
           echo "base image: $(cat "$c/build/linux/base-image") (clang-22 $pin)"
+          sh "$SHIPYARD_SCRIPTS/stage-apt-debs.sh" "$c/build/linux"
           docker build -q --build-arg "BASE_IMAGE=$(cat "$c/build/linux/base-image")" -t clang22-linux-base "$c/build/linux"
           s="$(cd -P "$SHIPYARD_SCRIPTS" && pwd)"
           {
