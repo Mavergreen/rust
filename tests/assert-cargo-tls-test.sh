@@ -30,12 +30,13 @@ void *SSL_CTX_new(void *); int OPENSSL_init_crypto(void); void *curl_easy_init(v
 int main(void) { return SSL_CTX_new(0) != 0 || OPENSSL_init_crypto() != 1 || curl_easy_init() != 0; }
 C
 o35() { fixture_cc -L"$t" -lssl.3 -lcrypto.3 "$@"; }
-o35 -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -o "$t/good" "$t/good.c"
+o35 -Wl,-rpath,@executable_path/../deps/openssl35/lib -o "$t/good" "$t/good.c"
 o35 -o "$t/norpath" "$t/good.c"
-o35 -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -framework Security -o "$t/st" "$t/st.c"
-o35 -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -o "$t/own" "$t/own.c"
-o35 -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -lcurl -o "$t/curl" "$t/curl.c"
+o35 -Wl,-rpath,@executable_path/../deps/openssl35/lib -framework Security -o "$t/st" "$t/st.c"
+o35 -Wl,-rpath,@executable_path/../deps/openssl35/lib -o "$t/own" "$t/own.c"
+o35 -Wl,-rpath,@executable_path/../deps/openssl35/lib -lcurl -o "$t/curl" "$t/curl.c"
 fixture_cc -o "$t/none" "$t/good.c" -Wl,-undefined,dynamic_lookup
+o35 -Wl,-rpath,@executable_path/../deps/openssl35/lib -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -o "$t/abs" "$t/good.c"
 
 sh "$A" "$t/good" > "$t/out" 2>&1 || fail "a cargo on openssl35 by @rpath, with its rpath, passes"
 grep -q 'openssl35' "$t/out" || fail "a pass says what it checked"
@@ -44,9 +45,10 @@ refuses() {
   [ "$rc" = 1 ] || fail "$1: $2 (exit $rc)"
   grep -q "$3" "$t/out" || fail "$1: the refusal names $3"
 }
-refuses norpath "without LC_RPATH to openssl35's lib, dyld cannot find @rpath/libssl.3.dylib on 10.9" "/usr/local/mavergreen/openssl35/lib"
+refuses norpath "without LC_RPATH into deps/openssl35, dyld cannot find @rpath/libssl.3.dylib on 10.9" "@executable_path/../deps/openssl35/lib"
 refuses st "a SecureTransport TLS import means a path that skips ca-certs' compiled trust" "SSLHandshake"
 refuses own "an OpenSSL of its own reads no compiled trust" "OpenSSL 3.6.3"
 refuses curl "10.9's libcurl verifies with SecureTransport" "libcurl"
 refuses none "no openssl35 libssl at all" "libssl.3.dylib"
+refuses abs "an absolute rpath fails the standalone archive check and the pkg audit" "/usr/local/mavergreen/openssl35/lib"
 echo "OK assert-cargo-tls-test"

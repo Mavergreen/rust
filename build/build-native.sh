@@ -72,6 +72,7 @@ staged_complete "$STAGE" || { echo "FATAL: x.py install did not stage every tool
 mkdir -p "$STAGE/lib/rustlib/$TARGET_TRIPLE/lib"
 cp -f "$RECAULK_A" "$STAGE/lib/rustlib/$TARGET_TRIPLE/lib/librecaulk.a"
 add_openssl35_rpath "$STAGE/bin/cargo"
+link_openssl35_dep "$STAGE"
 sh "$HERE/assert-cargo-tls.sh" "$STAGE/bin/cargo"
 wrap_rustc "$STAGE" always
 wrap_linking_tool "$STAGE" clippy-driver always

@@ -38,12 +38,15 @@ unset WORK
 mkdir -p "$t/o/bin" "$t/o/lib" "$t/x/bin" "$t/x/lib"
 fixture_cc -o "$t/o/bin/cargo" "$t/m.c"
 add_openssl35_rpath "$t/o/bin/cargo"; add_openssl35_rpath "$t/o/bin/cargo"
-[ "$(rpaths "$t/o/bin/cargo")" = /usr/local/mavergreen/openssl35/lib ] \
-  || fail "add_openssl35_rpath gives cargo openssl35's lib, where its @rpath libssl and libcrypto install, once (got '$(rpaths "$t/o/bin/cargo")')"
-sh "$ROOT/build/verify-relocatable.sh" "$t/o" > "$t/out" 2>&1 || fail "the rpath to openssl35's lib, which the pkg requires, must verify"
-fixture_cc -Wl,-rpath,/usr/local/mavergreen/openssl35 -o "$t/x/bin/tool" "$t/m.c"
+[ "$(rpaths "$t/o/bin/cargo")" = @executable_path/../deps/openssl35/lib ] \
+  || fail "add_openssl35_rpath gives cargo one relative rpath into deps/openssl35, once (got '$(rpaths "$t/o/bin/cargo")')"
+sh "$ROOT/build/verify-relocatable.sh" "$t/o" > "$t/out" 2>&1 || fail "cargo's rpath into deps/openssl35 must verify"
+fixture_cc -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -o "$t/x/bin/tool" "$t/m.c"
 rc=0; sh "$ROOT/build/verify-relocatable.sh" "$t/x" > "$t/out" 2>&1 || rc=$?
-[ "$rc" = 1 ] || fail "only openssl35's lib itself is allowed, not the rest of its prefix (got $rc)"
+[ "$rc" = 1 ] || fail "an absolute rpath to openssl35 is refused like any other (got $rc)"
+link_openssl35_dep "$t/o"
+[ "$(readlink "$t/o/deps/openssl35")" = ../../openssl35 ] \
+  || fail "the pkg's deps/openssl35 links to the installed openssl35 beside rust's prefix (got '$(readlink "$t/o/deps/openssl35" 2>&1)')"
 
 audited=0
 for pair in "cross:$CROSS_STAGE_ROOT$CROSS_PREFIX" "native:$NATIVE_STAGE_ROOT$NATIVE_PREFIX"; do
