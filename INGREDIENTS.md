@@ -207,7 +207,7 @@ publishes checksums → no hand-maintained hash; a Renovate bump only moves the 
 
 ## Trust
 
-- trust: conforms: the native pkg's cargo, its only TLS client, verifies both HTTPS paths (curl for the registry, libgit2 for git) through openssl35's default store, which reads ca-certs' compiled trust; `build/assert-cargo-tls.sh` proves the link (openssl35 by @rpath through `@executable_path/../deps/openssl35/lib`, where the pkg links `deps/openssl35` to the installed openssl35; no absolute rpath, no SecureTransport TLS, no OpenSSL of its own) and `check-release-on-10.9.sh`'s trust steps prove accept, denied and store-broken end to end on 10.9
+- trust: mavergreen-trust 1: the native pkg's cargo, its only TLS client, verifies both HTTPS paths (curl for the registry, libgit2 for git) through openssl35's default store, which reads ca-certs' compiled trust; `build/assert-cargo-tls.sh` proves the link (openssl35 by @rpath through `@executable_path/../deps/openssl35/lib`, where the pkg links `deps/openssl35` to the installed openssl35; no absolute rpath, no SecureTransport TLS, no OpenSSL of its own) and `check-release-on-10.9.sh`'s trust steps prove accept, denied and store-broken end to end on 10.9
 
 The cross pkg's cargo, for Apple Silicon, keeps SecureTransport and the system curl; ca-certs is a 10.9
 product. The Linux tarball's cargo is a Linux program, so its manifest requires clang22 alone. Rust programs choose their own TLS crates, so this covers only what the product ships.
