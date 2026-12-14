@@ -29,7 +29,7 @@ MAKE_VERSION="$(tr -d ' \t\n' < "$MAKE_PIN_FILE")"; export MAKE_VERSION
 export OPENSSL35_PIN_FILE="$REPO_ROOT/components/openssl35/version"
 OPENSSL35_VERSION="$(tr -d ' \t\n' < "$OPENSSL35_PIN_FILE")"; export OPENSSL35_VERSION
 [ -n "$OPENSSL35_VERSION" ] || { echo "versions.sh: empty $OPENSSL35_PIN_FILE" >&2; exit 1; }
-export OPENSSL35_PREFIX="/usr/local/mavergreen/openssl35"
+: "${OPENSSL35_PREFIX:=/usr/local/mavergreen/openssl35}"; export OPENSSL35_PREFIX
 
 export TARGET_TRIPLE="x86_64-apple-darwin"
 export MACOS_MIN="10.9"
