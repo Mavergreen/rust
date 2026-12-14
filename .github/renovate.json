@@ -41,6 +41,19 @@
     },
     {
       "customType": "regex",
+      "description": "The openssl35 the 10.9 cargo links libssl and libcrypto from and requires at runtime. A bump rebuilds against it, and the push that merges it publishes.",
+      "managerFilePatterns": [
+        "/^components/openssl35/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/openssl-35",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
       "managerFilePatterns": [
         "/^components/longboat/version$/"
       ],

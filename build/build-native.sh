@@ -32,6 +32,7 @@ C22="$(sh "$SHIPYARD_SCRIPTS/fetch_clang22.sh" "$CLANG_PIN_DIR")"
 CLANGDIR="$(clang_work_copy "$C22")"; export CLANGDIR; macho_tools
 SDK="$(sh "$SHIPYARD_SCRIPTS/fetch_sdk.sh")"; populate_clang_sdk "$CLANGDIR" "$SDK"
 RECAULK_A="$(fetch_recaulk)"
+O35="$(ensure_openssl35)"
 MAKE_BIN="$(fetch_make)"
 SRC="$(sh "$HERE/fetch-rust-src.sh")"
 install_recaulk_into_clang "$RECAULK_A" "$CLANGDIR"
@@ -52,6 +53,8 @@ CMAKE_BIN="$(cmake_shim_dir "$WORK/cmake-bin")"
 
 # platform: the cmake crate (which bootstrap drives LLVM through) reads
 #           CMAKE_TOOLCHAIN_FILE_<target, dashes as underscores> before CMAKE_TOOLCHAIN_FILE
+# spec: INGREDIENTS.md "Trust" -- openssl-sys links cargo, its curl and its libgit2 against openssl35, and
+#       libgit2 verifies with OpenSSL rather than SecureTransport (patch 0007)
 # platform: 10.9's zlib is 1.2.5, which lacks z_const; cargo's vendored libssh2-sys (0.3.4+ in
 #           1.100+) requires it, so libz-sys compiles its vendored zlib statically and passes its
 #           headers through DEP_Z_INCLUDE
@@ -61,12 +64,15 @@ CMAKE_BIN="$(cmake_shim_dir "$WORK/cmake-bin")"
     CMAKE_TOOLCHAIN_FILE_x86_64_apple_darwin="$WORK/x86_64-10.9.cmake" \
     PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig PKG_CONFIG_PATH= \
     LIBZ_SYS_STATIC=1 \
+    X86_64_APPLE_DARWIN_OPENSSL_DIR="$O35" LIBGIT2_SYS_APPLE_OPENSSL=1 \
     CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER="$CLANGDIR/bin/clang++" \
     python3 x.py install -j "$JOBS" )
 
 staged_complete "$STAGE" || { echo "FATAL: x.py install did not stage every tool under $STAGE" >&2; exit 1; }
 mkdir -p "$STAGE/lib/rustlib/$TARGET_TRIPLE/lib"
 cp -f "$RECAULK_A" "$STAGE/lib/rustlib/$TARGET_TRIPLE/lib/librecaulk.a"
+add_openssl35_rpath "$STAGE/bin/cargo"
+sh "$HERE/assert-cargo-tls.sh" "$STAGE/bin/cargo"
 wrap_rustc "$STAGE" always
 wrap_linking_tool "$STAGE" clippy-driver always
 prune_proc_macro_dylibs "$STAGE"

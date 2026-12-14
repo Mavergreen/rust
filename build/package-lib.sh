@@ -2,8 +2,9 @@
 #   usage: . build/package-lib.sh; package_variant native|cross
 #          Writes the pkg and build-info-<variant>.txt to PKG_DIR (default dist/).
 # spec: INGREDIENTS.md "The default linker" -- the native pkg's rustc links with clang22 by
-#       default, so its preinstall refuses a box without clang22 (shipyard vision area 7's tool kind)
-variant_requires() { case "$1" in native) echo clang22 ;; esac; }
+#       default, so its preinstall refuses a box without clang22 (shipyard vision area 7's tool kind);
+#       INGREDIENTS.md "Trust" -- its cargo loads openssl35's libssl and libcrypto
+variant_requires() { case "$1" in native) echo clang22 openssl35 ;; esac; }
 RUST_MANIFEST_EXCLUDES="bin/rustc.bin bin/clippy-driver.bin"
 # spec: .superpowers/QUEUE.md 6 -- install-products.sh reads opt/mavergreen/rust/mavergreen.plist from the
 #       Linux tarball instead of fetching the macOS pkg; the tarball installs no updater, so no appcast

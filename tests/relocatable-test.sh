@@ -35,6 +35,16 @@ rc=0; sh "$ROOT/build/verify-relocatable.sh" "$t/q" > "$t/out" 2>&1 || rc=$?
 grep -q '/opt/pkg/lib' "$t/out" || fail "verify-relocatable.sh must name the absolute rpath"
 unset WORK
 
+mkdir -p "$t/o/bin" "$t/o/lib" "$t/x/bin" "$t/x/lib"
+fixture_cc -o "$t/o/bin/cargo" "$t/m.c"
+add_openssl35_rpath "$t/o/bin/cargo"; add_openssl35_rpath "$t/o/bin/cargo"
+[ "$(rpaths "$t/o/bin/cargo")" = /usr/local/mavergreen/openssl35/lib ] \
+  || fail "add_openssl35_rpath gives cargo openssl35's lib, where its @rpath libssl and libcrypto install, once (got '$(rpaths "$t/o/bin/cargo")')"
+sh "$ROOT/build/verify-relocatable.sh" "$t/o" > "$t/out" 2>&1 || fail "the rpath to openssl35's lib, which the pkg requires, must verify"
+fixture_cc -Wl,-rpath,/usr/local/mavergreen/openssl35 -o "$t/x/bin/tool" "$t/m.c"
+rc=0; sh "$ROOT/build/verify-relocatable.sh" "$t/x" > "$t/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "only openssl35's lib itself is allowed, not the rest of its prefix (got $rc)"
+
 audited=0
 for pair in "cross:$CROSS_STAGE_ROOT$CROSS_PREFIX" "native:$NATIVE_STAGE_ROOT$NATIVE_PREFIX"; do
   variant="${pair%%:*}"; stage="${pair#*:}"

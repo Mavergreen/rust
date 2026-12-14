@@ -9,7 +9,8 @@ upstream* is Rust; an ingredient is anything else the artifacts are built with.
 | Rust source (own upstream) | `UPSTREAM_VERSION` | ✅ `github-releases` on `rust-lang/rust` | cuts `<ver>-mavericks.1` |
 | clang-22 (shipyard's `fetch_clang22.sh`: the cross pkg on a modern Mac, the native pkg on 10.9, the Linux archive on Linux) | `components/clang22/version`, plus the Linux archive's digest in `components/clang22/linux-sha256` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning; the pins bot (`.github/workflows/pins-bot.yml`) verifies the new release's Linux archive against its `SHA256SUMS` and writes `linux-sha256` on Renovate's branch | repackage → `-mavericks.(N+1)` |
 | Recaulk (prebuilt `librecaulk.a`, the 10.9 back-fills) | `components/recaulk/version` | ✅ shipyard preset manager → `github-releases` on `Mavergreen/recaulk` | repackage |
-| GNU make (builds cargo's vendored OpenSSL on a Mac) | `components/make/version` | ✅ `github-releases` on `Mavergreen/make`, `-mavericks.N` versioning | repackage |
+| openssl35 (`libssl.3` and `libcrypto.3`, which the native pkg's `cargo` links and loads, through its vendored curl and libgit2, and which the native pkg requires at this version or later) | `components/openssl35/version` | ✅ `github-releases` on `Mavergreen/openssl-35`, `-mavericks.N` versioning | repackage |
+| GNU make (builds the cross pkg's cargo's vendored OpenSSL on a Mac) | `components/make/version` | ✅ `github-releases` on `Mavergreen/make`, `-mavericks.N` versioning | repackage |
 | Linux host CMake, Ninja and GNU make (configure and drive the Linux-hosted build of the native toolchain and its updater; make also builds cargo's vendored OpenSSL there) | runner-provided (`ubuntu-latest`, ninja from apt's `ninja-build`), unpinned; `build-info-*.txt` records each `--version` (`build-host-cmake`, `build-host-ninja`, `build-host-make`), with the host's libc (`build-host-libc`) and python (`build-host-python`) | ❌ **untrackable**: the runner image provides them, so no pin exists to track. Exit: when shipyard pins cmake, ninja and make for Linux hosts as it pins them for a Mac, take those | none; a runner image update can change them |
 | Linux host libc++ and libc++abi (the C++ library of the Linux-hosted build's own compilers and LLVM: shipyard's `fetch_host_libcxx.sh`, static, built by clang22 from the llvm-project source its pin is built from) | `components/clang22/llvm-project` (`LLVM_VERSION SHA256` of `llvm-project-<v>.src.tar.xz`), which must agree with `components/clang22/version` | ❌ **untrackable** by a bot: it must name the LLVM release clang22 is built from, which `fetch_host_libcxx.sh` enforces, so it moves by hand with a clang22 LLVM bump | none: nothing it builds ships. Exit: when clang-22 ships a Linux-host libc++, take it from the pinned archive and drop `llvm-project` |
 | clang-22's Linux base image (the build host of the Linux tarball, and its glibc floor: glibc, CMake, Ninja, GNU make and python3 at the versions its `packages.lock` names; the build adds cpio, file and ccache from the same apt snapshot, `build/linux/Dockerfile`) | `build/linux/base-image`, `apt-snapshot` and `packages.lock` in `Mavergreen/clang-22` at the tag `components/clang22/version` names | ✅ moves with the clang22 pin | repackage → `-mavericks.(N+1)` |
@@ -60,6 +61,14 @@ rewritten (`build/rehash-vendored.sh`), since cargo refuses a vendored file that
   unfulfilled, and the build denies warnings. The patch is upstream's own fix (rust-lang/rust
   daa24324904f), limited to rustc's `main.rs` and the five library manifests this build compiles.
   Exit: drop the patch when `UPSTREAM_VERSION` contains daa24324904f (1.101 does).
+- `0005-curl-sys-apple-openssl-ca-fallback.patch`, `0006-curl-no-openssl-probe-on-apple.patch` and
+  `0007-libgit2-sys-openssl-on-apple.patch`: the native cargo verifies TLS through openssl35 (see "Trust").
+  0005 defines `CURL_CA_FALLBACK` for Apple targets, so curl with no CAINFO loads OpenSSL's default store
+  rather than verifying against an empty one; 0006 stops curl-rust's openssl-probe on Apple targets,
+  which would set CAINFO to whatever cert.pem it finds; 0007 makes libgit2-sys use its OpenSSL backend
+  on Apple when `LIBGIT2_SYS_APPLE_OPENSSL=1`, which only `build-native.sh` sets, so the cross pkg's
+  cargo keeps SecureTransport. Exit: none planned; upstream picks SecureTransport or a probed bundle on
+  Apple, and the family's trust is openssl35's default store.
 
 ## Check-only pins
 
@@ -187,14 +196,21 @@ publishes checksums → no hand-maintained hash; a Renovate bump only moves the 
 - clang: components/clang22/version
 - recaulk: components/recaulk/version
 - make: components/make/version
+- openssl35: components/openssl35/version
 - patch-std-main-stack: patches/0001-std-macos-main-thread-stack-size-from-rlimit.patch
 - patch-libgit2-stransport: patches/0002-libgit2-stransport-finish-handshake-after-server-auth.patch
 - patch-rustc-target: patches/0003-rustc-target-macos-10.9-core2.patch
 - patch-cargo-lints: patches/0004-backport-cargo-1.100-unused-dependency-lints.patch
+- patch-curl-sys-ca-fallback: patches/0005-curl-sys-apple-openssl-ca-fallback.patch
+- patch-curl-no-probe: patches/0006-curl-no-openssl-probe-on-apple.patch
+- patch-libgit2-sys-openssl: patches/0007-libgit2-sys-openssl-on-apple.patch
 
 ## Trust
 
-- trust: deviates: cargo uses the OS verifier, no ca-certs bundle half (QUEUE NEW)
+- trust: conforms: the native pkg's cargo, its only TLS client, verifies both HTTPS paths (curl for the registry, libgit2 for git) through openssl35's default store, which reads ca-certs' compiled trust; `build/assert-cargo-tls.sh` proves the link (openssl35 by @rpath, no SecureTransport TLS, no OpenSSL of its own) and `check-release-on-10.9.sh`'s trust steps prove accept, denied and store-broken end to end on 10.9
+
+The cross pkg's cargo, for Apple Silicon, keeps SecureTransport and the system curl; ca-certs is a 10.9
+product. Rust programs choose their own TLS crates, so this covers only what the product ships.
 
 ## Conformance deviations
 
@@ -208,7 +224,7 @@ publishes checksums → no hand-maintained hash; a Renovate bump only moves the 
 - build-equivalence:usr/local/mavergreen/rust/bin/rustfmt: as rustc.bin. Exit: as above.
 - build-equivalence:usr/local/mavergreen/rust/bin/cargo-fmt: as rustc.bin. Exit: as above.
 - build-equivalence:usr/local/mavergreen/rust/bin/cargo-clippy: as rustc.bin. Exit: as above.
-- build-equivalence:usr/local/mavergreen/rust/bin/cargo: as rustc.bin, and its vendored OpenSSL records its compiler command line ("compiler: ccache … -isysroot <SDK path>"), which names the build host's paths. Exit: as above, and openssl-src recording no build paths.
+- build-equivalence:usr/local/mavergreen/rust/bin/cargo: as rustc.bin. Exit: as above.
 - build-equivalence-interface:usr/local/mavergreen/rust/lib/librustc_driver-H.dylib: the crate ID orders the auto traits in the v0 mangling of `dyn … + DynSend + DynSync`, so some exported names differ. Exit: as above.
 - build-equivalence-interface:usr/local/mavergreen/rust/bin/rustdoc: generics such as `thin_vec::drop_non_singleton` are shared from different crates, so it imports different symbols from librustc_driver. Exit: as above.
 - build-equivalence-interface:usr/local/mavergreen/rust/bin/clippy-driver.bin: as rustdoc. Exit: as above.

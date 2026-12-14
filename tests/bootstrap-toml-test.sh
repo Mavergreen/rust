@@ -170,6 +170,15 @@ for v in lnative lcross ltar; do
     || fail "$v: the Darwin target still compiles with clang22's clang.cfg"
 done
 for v in cross xhost onbox pinned; do hasnt "$v" "[target.$L]"; done
+cargo_features() { sed -n '/^\[build\.tool\.cargo\]$/,/^\[/p' "$t/$1/bootstrap.toml" | sed -n 's/^features = //p'; }
+for v in xhost onbox lnative; do
+  [ "$(cargo_features $v)" = '["curl/static-curl"]' ] \
+    || fail "$v: the 10.9 cargo builds curl from source on openssl35 and bundles no OpenSSL of its own, so it verifies with ca-certs' compiled trust (got '$(cargo_features $v)')"
+done
+for v in cross lcross ltar; do
+  [ "$(cargo_features $v)" = '["vendored-openssl", "curl/force-system-lib-on-osx"]' ] \
+    || fail "$v: a cargo not hosted on x86_64-apple-darwin keeps its own OpenSSL and the system curl (got '$(cargo_features $v)')"
+done
 if ( unset LINUX_HOST_CC LINUX_HOST_CXX; write_bootstrap_toml "$t/lnocc" /p $L x86_64-apple-darwin /c ) 2> "$t/lnocc.err"; then
   fail "a Linux build triple with no LINUX_HOST_CC/LINUX_HOST_CXX must fail, not write an empty compiler"
 fi

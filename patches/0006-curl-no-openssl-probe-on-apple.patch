@@ -1,0 +1,19 @@
+Subject: curl: do not probe for a CA bundle on Apple targets
+
+With a static libcurl on OpenSSL, curl-rust runs openssl-probe on every handle and
+sets CAINFO to the first cert.pem it finds on disk, which replaces the default store
+with that file. On Apple targets the default store is the trust the family compiles
+(openssl35 and ca-certs), so the probe is skipped there.
+
+--- a/vendor/curl-0.4.50/build.rs
++++ b/vendor/curl-0.4.50/build.rs
+@@ -22,7 +22,8 @@
+ 
+     if use_openssl {
+         // The system libcurl should have the default certificate paths configured.
+-        if env::var_os("DEP_CURL_STATIC").is_some() {
++        let apple = env::var("CARGO_CFG_TARGET_VENDOR").map_or(false, |v| v == "apple");
++        if env::var_os("DEP_CURL_STATIC").is_some() && !apple {
+             println!("cargo:rustc-cfg=need_openssl_probe");
+         }
+     }

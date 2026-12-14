@@ -1,0 +1,27 @@
+Subject: libgit2-sys: verify HTTPS with OpenSSL on Apple when asked
+
+libgit2-sys always picks SecureTransport on Apple targets. With
+LIBGIT2_SYS_APPLE_OPENSSL=1 it uses its OpenSSL backend instead, as on other Unix,
+so the 10.9 cargo verifies git HTTPS through openssl35's default store; a build that
+does not set it keeps SecureTransport.
+
+--- a/vendor/libgit2-sys-0.18.7+1.9.6/build.rs
++++ b/vendor/libgit2-sys-0.18.7+1.9.6/build.rs
+@@ -83,6 +83,8 @@
+     );
+ 
+     let https = env::var("CARGO_FEATURE_HTTPS").is_ok();
++    println!("cargo:rerun-if-env-changed=LIBGIT2_SYS_APPLE_OPENSSL");
++    let apple_openssl = env::var("LIBGIT2_SYS_APPLE_OPENSSL").as_deref() == Ok("1");
+     let ssh = env::var("CARGO_FEATURE_SSH").is_ok();
+     let vendored = env::var("CARGO_FEATURE_VENDORED").is_ok();
+     let zlib_ng_compat = env::var("CARGO_FEATURE_ZLIB_NG_COMPAT").is_ok();
+@@ -258,7 +260,7 @@
+ 
+         if windows {
+             features.push_str("#define GIT_WINHTTP 1\n");
+-        } else if target.contains("apple") {
++        } else if target.contains("apple") && !apple_openssl {
+             features.push_str("#define GIT_SECURE_TRANSPORT 1\n");
+         } else {
+             features.push_str("#define GIT_OPENSSL 1\n");
