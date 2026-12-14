@@ -412,7 +412,7 @@ jobs:
     needs: [ver, version-check, build-cross]
     if: needs.ver.outputs.publish == 'yes' && github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
