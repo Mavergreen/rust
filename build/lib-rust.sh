@@ -40,11 +40,15 @@ sanitizers = false
 profiler = false
 
 EOF
-    # platform: 10.9's system OpenSSL is 0.9.8, older than cargo's openssl crate accepts
-    # platform: 10.9's zlib is 1.2.5, which lacks z_const; curl-sys needs it to build libcurl from source
+    # spec: INGREDIENTS.md "Trust" -- the 10.9 cargo verifies through openssl35, so it builds curl from
+    #       source on openssl35's libssl and bundles no OpenSSL of its own
+    # platform: 10.9's system OpenSSL is 0.9.8, older than cargo's openssl crate accepts, so a cargo for
+    #           another host keeps its own
+    if [ "$_host" = "$TARGET_TRIPLE" ]; then _cargo_features='"curl/static-curl"'
+    else _cargo_features='"vendored-openssl", "curl/force-system-lib-on-osx"'; fi
     cat <<EOF
 [build.tool.cargo]
-features = ["vendored-openssl", "curl/force-system-lib-on-osx"]
+features = [$_cargo_features]
 
 [install]
 prefix = "$_prefix"
@@ -239,6 +243,29 @@ fetch_recaulk() {
   "${LIPO:-lipo}" -info "$_a" 2>/dev/null | sed -n 's/.*: //p' | grep -qw x86_64 \
     || { echo "FATAL: $_a has no x86_64 slice" >&2; return 1; }
   printf '%s\n' "$_a"
+}
+
+# spec: INGREDIENTS.md "Trust" -- the 10.9 cargo links openssl35 from where its pkg installs it, so the
+#       headers, the -L and the rpath name the one path users have; on Linux install-products.sh lays the
+#       pkg's tree down at that same path
+ensure_openssl35() {
+  _have=""
+  [ ! -f "$OPENSSL35_PREFIX/mavergreen.plist" ] \
+    || _have="$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$OPENSSL35_PREFIX/mavergreen.plist")"
+  if [ "$_have" != "$OPENSSL35_VERSION" ]; then
+    echo ">> $OPENSSL35_PREFIX holds ${_have:-nothing}; installing openssl35 $OPENSSL35_VERSION" >&2
+    sh "$SHIPYARD_SCRIPTS/install-products.sh" "openssl35@$OPENSSL35_VERSION" >&2 || return 1
+  fi
+  for _f in include/openssl/ssl.h lib/libssl.3.dylib lib/libcrypto.3.dylib; do
+    [ -e "$OPENSSL35_PREFIX/$_f" ] || { echo "FATAL: $OPENSSL35_PREFIX has no $_f" >&2; return 1; }
+  done
+  printf '%s\n' "$OPENSSL35_PREFIX"
+}
+
+# platform: openssl35's libssl and libcrypto have @rpath install names
+add_openssl35_rpath() {
+  "${OTOOL:-otool}" -l "$1" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | grep -qx "$OPENSSL35_PREFIX/lib" \
+    || "${INSTALL_NAME_TOOL:-install_name_tool}" -add_rpath "$OPENSSL35_PREFIX/lib" "$1"
 }
 
 # platform: cargo's vendored OpenSSL builds with a bare `make`, which on 10.9 is a Command Line Tools
@@ -587,8 +614,8 @@ _sha256() {
 }
 
 stage_stamp() {
-  printf 'variant=%s\nrust=%s\nclang=%s\nrecaulk=%s\nmake=%s\n' \
-    "$1" "$RUST_VERSION" "$(tr -d ' \t\n' < "$CLANG_PIN_FILE")" "$RECAULK_VERSION" "$MAKE_VERSION"
+  printf 'variant=%s\nrust=%s\nclang=%s\nrecaulk=%s\nmake=%s\nopenssl35=%s\n' \
+    "$1" "$RUST_VERSION" "$(tr -d ' \t\n' < "$CLANG_PIN_FILE")" "$RECAULK_VERSION" "$MAKE_VERSION" "$OPENSSL35_VERSION"
   for _f in "$REPO_ROOT/build/lib-rust.sh" "$REPO_ROOT/build/build-$1.sh" "$REPO_ROOT"/patches/*.patch; do
     [ -f "$_f" ] || continue
     printf '%s %s\n' "$(_sha256 "$_f")" "${_f#"$REPO_ROOT"/}"

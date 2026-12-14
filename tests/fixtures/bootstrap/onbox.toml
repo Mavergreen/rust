@@ -15,7 +15,7 @@ sanitizers = false
 profiler = false
 
 [build.tool.cargo]
-features = ["vendored-openssl", "curl/force-system-lib-on-osx"]
+features = ["curl/static-curl"]
 
 [install]
 prefix = "/usr/local/mavergreen/rust"

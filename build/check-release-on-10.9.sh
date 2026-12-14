@@ -74,6 +74,60 @@ crates_io() { L "cd '$w' && cargo new -q dep && cd dep && cargo add -q itoa@1 &&
 git_https() {
   L "cd '$w' && cargo new -q gitdep && cd gitdep && printf '%s\\n' 'itoa = { git = \"https://github.com/dtolnay/itoa\", tag = \"1.0.11\" }' >> Cargo.toml && CARGO_HOME='$w/git-home' CARGO_NET_GIT_FETCH_WITH_CLI=false cargo fetch -q"
 }
+# spec: INGREDIENTS.md "Trust" and ca-certs' CONSUMER.md -- a copy of openssl35 reads the ca-certs beside
+#       it, so cargo, pointed at that copy's libraries, verifies against a store this check writes and never
+#       touches the box's own; a local s_server serves a sparse index and a git URL under a test CA
+T="$(cd -P "$w" && pwd)/trust"
+TP="$(( 20000 + $$ % 20000 ))"
+trust_setup() {
+  mkdir -p "$T/openssl35" "$T/ca-certs/var/trust/system" "$T/www/index/it/oa" "$T/www/repo.git/info" || return 1
+  cp -R "$MG/openssl35/bin" "$MG/openssl35/lib" "$MG/openssl35/etc" "$T/openssl35/" || return 1
+  O="$T/openssl35/bin/openssl"; export DYLD_LIBRARY_PATH="$T/openssl35/lib"
+  ( cd "$T" && "$O" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.pem -days 3650 \
+      -subj '/CN=rust trust check CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
+    && "$O" req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout leaf.key -out leaf.csr -subj /CN=localhost \
+    && printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > leaf.ext \
+    && "$O" x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 3650 -extfile leaf.ext -out leaf.pem ) || return 1
+  leaf="$("$O" x509 -in "$T/leaf.pem" -outform DER | "$O" dgst -sha256 -r | awk '{print $1}')"
+  for c in accept denied broken; do
+    d="$T/stores/$c"; mkdir -p "$d"
+    echo 'mavergreen-trust 1' > "$d/format"; : > "$d/keychain-anchors.pem"; cp "$T/ca.pem" "$d/bundle-anchors.pem"
+    case "$c" in accept) : > "$d/deny" ;; denied) echo "sha256 $leaf" > "$d/deny" ;; esac
+  done
+  chmod -R go-w "$T"
+  [ "$("$O" version -d)" = "OPENSSLDIR: \"$T/openssl35/etc/ssl\"" ] || { echo "the copy of openssl35 is not the one loaded"; return 1; }
+  printf '{"dl":"https://localhost:%s/dl"}\n' "$TP" > "$T/www/index/config.json"
+  printf '%s\n' '{"name":"itoa","vers":"1.0.11","deps":[],"cksum":"0000000000000000000000000000000000000000000000000000000000000000","features":{},"yanked":false}' \
+    > "$T/www/index/it/oa/itoa"
+  : > "$T/www/repo.git/info/refs?service=git-upload-pack"
+  ( cd "$T/www" && exec "$O" s_server -quiet -accept "$TP" -cert "$T/leaf.pem" -key "$T/leaf.key" -WWW ) > "$T/server.log" 2>&1 &
+  echo $! > "$T/server.pid"
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    curl -fsk -o /dev/null "https://localhost:$TP/index/config.json" && return 0
+    sleep 1
+  done
+  echo "s_server did not answer on $TP"; cat "$T/server.log"; return 1
+}
+trust_cargo() {  # trust_cargo STORE index|git -> cargo generate-lockfile's output, and its status
+  ln -sfn "$T/stores/$1" "$T/ca-certs/var/trust/system/current"
+  p="$T/p-$1-$2"; rm -rf "$p" "$T/home"; mkdir -p "$p/src" "$p/.cargo"; echo 'fn main() {}' > "$p/src/main.rs"
+  if [ "$2" = index ]; then
+    printf '[package]\nname = "t"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nitoa = "1"\n' > "$p/Cargo.toml"
+    printf '[source.crates-io]\nreplace-with = "t"\n[source.t]\nregistry = "sparse+https://localhost:%s/index/"\n' "$TP" > "$p/.cargo/config.toml"
+  else
+    printf '[package]\nname = "t"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nitoa = { git = "https://localhost:%s/repo.git" }\n' "$TP" > "$p/Cargo.toml"
+  fi
+  L "cd '$p' && DYLD_LIBRARY_PATH='$T/openssl35/lib' CARGO_HOME='$T/home' CARGO_NET_GIT_FETCH_WITH_CLI=false CARGO_NET_RETRY=0 cargo generate-lockfile" > "$T/out" 2>&1
+  _s=$?; cat "$T/out"; return $_s
+}
+trust_index_accept() { trust_cargo accept index && grep -q 'name = "itoa"' "$T/p-accept-index/Cargo.lock"; }
+trust_git_accept() {
+  ! trust_cargo accept git || { echo "a placeholder repo cannot fetch"; return 1; }
+  ! grep -qi 'certificate\|class=Ssl' "$T/out" && grep -q "localhost:$TP" "$T/out"
+}
+trust_denied() { ! trust_cargo denied "$1" && grep -qi 'certificate' "$T/out"; }
+trust_broken() { ! trust_cargo broken "$1" && grep -qF "$T/" "$T/out" && grep -q 'deny' "$T/out"; }
+trust_stop() { [ ! -f "$T/server.pid" ] || kill "$(cat "$T/server.pid")" 2>/dev/null; rm -f "$T/server.pid"; }
 write_ws() {
   mkdir -p "$w/ws/app/src" "$w/ws/pm/src"
   printf '[workspace]\nmembers = ["app", "pm"]\nresolver = "2"\n' > "$w/ws/Cargo.toml"
@@ -127,6 +181,40 @@ clang22() {
   : > "$w/installed-clang22"
   [ -x "$C22/bin/clang++" ] && [ -d "$C22/SDKs/MacOSX10.9.sdk" ]
 }
+plist_version() { sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$1/mavergreen.plist" 2>/dev/null; }
+version_ge() {
+  printf '%s\n%s\n' "$1" "$2" | sed 's/-mavericks\./\./' | awk -F. '
+    NR == 1 { n = split($0, a, ".") } NR == 2 { m = split($0, b, ".")
+      for (i = 1; i <= (n > m ? n : m); i++) { if (a[i] + 0 > b[i] + 0) exit 0; if (a[i] + 0 < b[i] + 0) exit 1 }
+      exit 0 }'
+}
+# spec: INGREDIENTS.md "Trust" -- the native pkg requires openssl35 at the pin or later, and openssl35
+#       requires ca-certs, unpinned
+openssl35() {
+  if [ ! -f "$MG/ca-certs/mavergreen.plist" ]; then
+    _u="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Mavergreen/ca-certs/releases/latest)" || return 1
+    _ct="${_u##*/}"
+    _cp="$(gh_pkg ca-certs "$_ct" "ca-certs-$_ct.pkg")" || return 1
+    sudo installer -pkg "$_cp" -target / || return 1
+    : > "$w/installed-ca-certs"
+  fi
+  _ot="$(tr -d ' \t\n' < "$ROOT/components/openssl35/version")"
+  _have="$(plist_version "$MG/openssl35")"
+  if [ -z "$_have" ] || ! version_ge "$_have" "$_ot"; then
+    _op="$(gh_pkg openssl-35 "$_ot" "openssl35-$_ot.pkg")" || return 1
+    sudo installer -pkg "$_op" -target / || return 1
+    [ -n "$_have" ] || : > "$w/installed-openssl35"
+  fi
+  version_ge "$(plist_version "$MG/openssl35")" "$_ot"
+}
+uninstall_openssl35() {
+  _rc=0
+  for _p in openssl35 ca-certs; do
+    [ -f "$w/installed-$_p" ] || continue
+    sudo /usr/local/bin/mavergreen uninstall "$_p" || _rc=1
+  done
+  return "$_rc"
+}
 # spec: INGREDIENTS.md "How the back-fill reaches a 10.9 binary" -- with no SDKROOT, the wrapper hands
 #       rustc an explicit clang22's own 10.9 SDK, which minos-sdk then requires
 link_clang22() {
@@ -162,6 +250,7 @@ uninstall() {
 step fetch-and-verify fetch
 [ "$bad" = 0 ] || { echo "SOME FAILED $V -- not installing a pkg that did not verify"; exit 1; }
 step clang22 clang22
+step openssl35 openssl35
 step install install_pkg
 step versions versions
 step target-defaults target_defaults
@@ -169,6 +258,14 @@ step stress-program stress
 step main-thread-stack main_stack
 step crates-io crates_io
 step git-https git_https
+step trust-setup trust_setup
+step trust-index-accept trust_index_accept
+step trust-index-denied trust_denied index
+step trust-index-store-broken trust_broken index
+step trust-git-accept trust_git_accept
+step trust-git-denied trust_denied git
+step trust-git-store-broken trust_broken git
+trust_stop
 step clippy-proc-macro-build-rs-doctest clippy_ws
 step link-clang22 link_clang22
 step link-clang22-build-rs link_clang22_build_rs
@@ -176,4 +273,5 @@ cstep explicit-cc explicit_cc
 step minos-sdk minos_sdk
 step uninstall uninstall
 step uninstall-clang22 uninstall_clang22
+step uninstall-openssl35 uninstall_openssl35
 summary || exit 1

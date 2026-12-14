@@ -4,7 +4,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/.." && pwd)"
 TARGET_TRIPLE=x86_64-apple-darwin; MACOS_MIN=10.9; REPO_ROOT="$ROOT"
 RUST_VERSION=1.95.0; RECAULK_VERSION=20261012.1; MAKE_VERSION=4.4.1-mavericks.1; CLANG_PIN_FILE="$ROOT/components/clang22/version"
-export TARGET_TRIPLE MACOS_MIN REPO_ROOT RUST_VERSION RECAULK_VERSION MAKE_VERSION CLANG_PIN_FILE
+OPENSSL35_VERSION=3.5.10-mavericks.8
+export TARGET_TRIPLE MACOS_MIN REPO_ROOT RUST_VERSION RECAULK_VERSION MAKE_VERSION CLANG_PIN_FILE OPENSSL35_VERSION
 . "$ROOT/build/lib-rust.sh"
 t="$(mktemp -d "${TMPDIR:-/tmp}/stamp.XXXXXX")"; trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL $1"; exit 1; }
@@ -25,6 +26,9 @@ grep -qx "recaulk=20261012.1" "$t/s.stamp" || fail "the stamp must record the Re
 grep -qx "make=4.4.1-mavericks.1" "$t/s.stamp" || fail "the stamp must record the make pin"
 ( MAKE_VERSION=4.4.1-mavericks.2; ! stage_is_current "$t/s.stamp" native ) \
   || fail "bumping make must invalidate the stage (it builds cargo's vendored OpenSSL)"
+grep -qx "openssl35=3.5.10-mavericks.8" "$t/s.stamp" || fail "the stamp must record the openssl35 pin"
+( OPENSSL35_VERSION=3.5.10-mavericks.9; ! stage_is_current "$t/s.stamp" native ) \
+  || fail "bumping openssl35 must invalidate the stage (cargo is built against its headers)"
 mkdir -p "$t/nosha"
 for b in awk tr python3; do ln -s "$(command -v "$b")" "$t/nosha/$b"; done
 cat > "$t/nosha/sha256sum" <<'EOF'

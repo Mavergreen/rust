@@ -1,0 +1,19 @@
+Subject: curl-sys: let OpenSSL's default store verify on Apple targets
+
+curl-sys builds libcurl without a CA bundle or path, and without CURL_CA_FALLBACK,
+so a handle with no CAINFO verifies against an empty store and fails. Defining
+CURL_CA_FALLBACK makes an empty store load OpenSSL's default paths, which
+openssl35 answers with ca-certs' compiled trust (keychain and bundle anchors, deny).
+
+--- a/vendor/curl-sys-0.4.90+curl-8.21.0/build.rs
++++ b/vendor/curl-sys-0.4.90+curl-8.21.0/build.rs
+@@ -357,6 +357,9 @@
+         } else {
+             cfg.define("USE_OPENSSL", None)
+                 .file("curl/lib/vtls/openssl.c");
++            if target.contains("-apple-") {
++                cfg.define("CURL_CA_FALLBACK", None);
++            }
+ 
+             println!("cargo:rustc-cfg=link_openssl");
+             if let Some(path) = env::var_os("DEP_OPENSSL_INCLUDE") {
