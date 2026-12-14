@@ -263,9 +263,15 @@ ensure_openssl35() {
 }
 
 # platform: openssl35's libssl and libcrypto have @rpath install names
+# spec: shipyard QUEUE 41 (cmake's ruling) -- one relative rpath into deps/openssl35, which a standalone
+#       archive fills with openssl35's tree and the pkg links to the installed openssl35
+OPENSSL35_RPATH="@executable_path/../deps/openssl35/lib"
 add_openssl35_rpath() {
-  "${OTOOL:-otool}" -l "$1" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | grep -qx "$OPENSSL35_PREFIX/lib" \
-    || "${INSTALL_NAME_TOOL:-install_name_tool}" -add_rpath "$OPENSSL35_PREFIX/lib" "$1"
+  "${OTOOL:-otool}" -l "$1" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | grep -qx "$OPENSSL35_RPATH" \
+    || "${INSTALL_NAME_TOOL:-install_name_tool}" -add_rpath "$OPENSSL35_RPATH" "$1"
+}
+link_openssl35_dep() {
+  mkdir -p "$1/deps" && ln -sfn ../../openssl35 "$1/deps/openssl35"
 }
 
 # platform: cargo's vendored OpenSSL builds with a bare `make`, which on 10.9 is a Command Line Tools

@@ -2,7 +2,7 @@
 # platform: host-agnostic
 #   usage: verify-relocatable.sh <prefix>
 #          Fails if any Mach-O under <prefix>/{bin,lib} names an absolute dependency, install name
-#          or rpath outside @-relative paths, /usr/lib, /System, the two product prefixes and openssl35's lib. It is
+#          or rpath outside @-relative paths, /usr/lib, /System, and the two product prefixes. It is
 #          an allowlist: a build-host package manager (/opt/pkg, /opt/homebrew) baked in by CMake is
 #          caught as surely as the build's own scratch dir.
 set -eu
@@ -34,7 +34,6 @@ while IFS= read -r f; do
       @*|"") continue ;;
       /usr/lib/*|/System/*) continue ;;
       "$NATIVE_PREFIX"/*|"$CROSS_PREFIX"/*) continue ;;
-      "$OPENSSL35_PREFIX/lib") continue ;;
       /*) hits="$hits$p
 " ;;
     esac
