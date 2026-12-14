@@ -18,7 +18,8 @@ get() { "$S" plist get "$M" "$1"; }
 [ -z "$(get appcast)" ] || fail "the tarball installs no updater, so its manifest names no appcast: got '$(get appcast)'"
 . "$SHIPYARD_SCRIPTS/lib/requires.sh"
 req="$(mavergreen_requires "$S" "$M" "$t/err")" || { cat "$t/err"; fail "the manifest's requires cannot be read"; }
-[ "$req" = "$(variant_requires native)" ] || fail "the tarball requires what the pkg does: got '$req'"
+[ "$(printf '%s\n' "$req" | tr '\n' ' ' | sed 's/ $//')" = "$(variant_requires linux)" ] \
+  || fail "the tarball requires what its own tools load (variant_requires linux): got '$req'"
 for e in $RUST_MANIFEST_EXCLUDES; do grep -q "<string>$e</string>" "$M" || fail "the manifest excludes $e, as the pkg's does"; done
 [ ! -e "$t/prefix/usr" ] || fail "write_linux_manifest leaves nothing in PREFIX but the manifest"
 echo "OK linux-manifest-test"

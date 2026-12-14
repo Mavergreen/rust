@@ -4,7 +4,7 @@
 # spec: INGREDIENTS.md "The default linker" -- the native pkg's rustc links with clang22 by
 #       default, so its preinstall refuses a box without clang22 (shipyard vision area 7's tool kind);
 #       INGREDIENTS.md "Trust" -- its cargo loads openssl35's libssl and libcrypto
-variant_requires() { case "$1" in native) echo clang22 openssl35 ;; esac; }
+variant_requires() { case "$1" in native) echo clang22 openssl35 ;; linux) echo clang22 ;; esac; }
 RUST_MANIFEST_EXCLUDES="bin/rustc.bin bin/clippy-driver.bin"
 # spec: .superpowers/QUEUE.md 6 -- install-products.sh reads opt/mavergreen/rust/mavergreen.plist from the
 #       Linux tarball instead of fetching the macOS pkg; the tarball installs no updater, so no appcast
@@ -12,7 +12,7 @@ write_linux_manifest() {
   _lm="$(mktemp -d "${TMPDIR:-/tmp}/linux-manifest.XXXXXX")"
   set -- "$1" --stage "$_lm" --product rust --name "Rust for Mavericks" --group rust --version "$2"
   for _e in $RUST_MANIFEST_EXCLUDES; do set -- "$@" --exclude "$_e"; done
-  for _r in $(variant_requires native); do set -- "$@" --requires "$_r"; done
+  for _r in $(variant_requires linux); do set -- "$@" --requires "$_r"; done
   _ld="$1"; shift
   sh "$SHIPYARD_SCRIPTS/render-manifest.sh" "$@" >&2 \
     && cp "$_lm/usr/local/mavergreen/rust/mavergreen.plist" "$_ld/mavergreen.plist"
