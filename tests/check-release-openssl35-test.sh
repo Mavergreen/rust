@@ -29,7 +29,7 @@ scenario() {  # scenario NAME CA_CERTS(yes|no) OPENSSL35_VERSION|none -> prints 
     . "$funcs"
     ( openssl35 ) >/dev/null 2>&1 || echo "openssl35 step failed" >> "$LOG"
     ( uninstall_openssl35 ) >/dev/null 2>&1 || :
-  )
+  ) || exit 1
   grep 'uninstall' "$LOG" | sed 's|.*uninstall ||' | tr '\n' ' '
 }
 
