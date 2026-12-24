@@ -303,9 +303,18 @@ clang_work_copy() {
   printf '%s\n' "$_cw"
 }
 
-# platform: clang-22's clang.cfg links <CFGDIR>/../lib/librecaulk.a into everything it links, rustc and
-#           cargo included; overwriting it keeps build-info's recaulk= true of every shipped binary
-install_recaulk_into_clang() { cp -f "$1" "$2/lib/librecaulk.a"; }
+# platform: clang-22's clang.cfg links Recaulk into everything it links, rustc and cargo included:
+#           <CFGDIR>/../lib/librecaulk.a up to 22.1.8-mavericks.49, and from .50 its halves
+#           librecaulk-libsystem.a and librecaulk-rest.a; overwriting what it links keeps build-info's
+#           recaulk= true of every shipped binary
+install_recaulk_into_clang() {
+  cp -f "$1" "$2/lib/librecaulk.a" || return 1
+  for _h in librecaulk-libsystem.a librecaulk-rest.a; do
+    [ -f "$2/lib/$_h" ] || continue
+    [ -f "${1%/*}/$_h" ] || { echo "FATAL: clang22 links $_h, and the Recaulk beside $1 has none" >&2; return 1; }
+    cp -f "${1%/*}/$_h" "$2/lib/$_h" || return 1
+  done
+}
 
 # platform: rustc puts -lSystem before -C link-args, and a modern SDK's libSystem exports clock_gettime
 # platform: rustc's x86_64-apple-darwin default is 10.9 (patch 0003), and a MACOSX_DEPLOYMENT_TARGET
@@ -400,7 +409,7 @@ if [ "\$wants" = 1 ]; then
   ran=0
   if [ -n "\$linker" ] && probe="\$("\$linker" -### /dev/null </dev/null 2>&1)"; then
     ran=1
-    case "\$probe" in */librecaulk.a*) defer=1 ;; esac
+    case "\$probe" in */librecaulk.a*|*/librecaulk-rest.a*) defer=1 ;; esac
   fi
   # spec: INGREDIENTS.md "The default linker" -- an older clang22 links its own back-fill
   #       archive, so force-loading Recaulk beside it fails with duplicate symbols

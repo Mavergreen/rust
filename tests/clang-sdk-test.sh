@@ -36,6 +36,14 @@ echo rust > "$t/recaulk.a"; install_recaulk_into_clang "$t/recaulk.a" "$c"; popu
   || fail "case 5 the build writes Recaulk and the SDK into its copy, never into an installed clang22 or the shared cache"
 c2="$(WORK="$t/work" CLANG_PIN_FILE="$t/pin/version" clang_work_copy "$t/fetched")"
 [ "$c2" = "$c" ] && [ "$(cat "$c/lib/librecaulk.a")" = rust ] || fail "case 6 a complete copy is reused, not copied again"
+[ ! -e "$c/lib/librecaulk-rest.a" ] || fail "case 6 a clang22 that links only librecaulk.a gets no halves"
+mkdir -p "$t/rc50"; echo whole > "$t/rc50/librecaulk.a"; echo sys > "$t/rc50/librecaulk-libsystem.a"; echo rest > "$t/rc50/librecaulk-rest.a"
+echo clang > "$c/lib/librecaulk-libsystem.a"; echo clang > "$c/lib/librecaulk-rest.a"
+install_recaulk_into_clang "$t/rc50/librecaulk.a" "$c" || fail "case 6b installing Recaulk with its halves"
+[ "$(cat "$c/lib/librecaulk-libsystem.a")" = sys ] && [ "$(cat "$c/lib/librecaulk-rest.a")" = rest ] \
+  || fail "case 6b a clang22 that links Recaulk's halves (22.1.8-mavericks.50 on) gets the pinned Recaulk's halves"
+rm "$t/rc50/librecaulk-rest.a"
+if install_recaulk_into_clang "$t/rc50/librecaulk.a" "$c" 2>/dev/null; then fail "case 6c a Recaulk without the half clang22 links must be refused"; fi
 mkdir -p "$t/work/clang22-22.1.8-mavericks.98.part/bin" "$t/work/stage0-onbox" "$t/work/recaulk"
 echo 22.1.8-mavericks.100 > "$t/pin/version"
 c3="$(WORK="$t/work" CLANG_PIN_FILE="$t/pin/version" clang_work_copy "$t/fetched")"

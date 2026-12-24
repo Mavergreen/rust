@@ -84,7 +84,8 @@ neither repackages nor appears in the declared state.
 rustc links Recaulk's `librecaulk.a` into every x86_64 binary it links, one of two ways:
 
 - **A linker that already links it**: Mavergreen clang22's `clang++`, `22.1.1-mavericks.7` or
-  later. The rustc wrapper asks the linker what it links (`-###`), sees `librecaulk.a`, and adds only
+  later. The rustc wrapper asks the linker what it links (`-###`), sees `librecaulk.a` (from
+  `22.1.8-mavericks.50`, its halves `librecaulk-libsystem.a` and `librecaulk-rest.a`), and adds only
   `-mmacosx-version-min=10.9`. The linker's own configuration supplies the archive, the frameworks
   and the 10.9 SDK, which the wrapper also hands rustc as `SDKROOT` unless one is set.
 - **Any other linker** (`cc`, named explicitly): the wrapper force-loads the `librecaulk.a` that

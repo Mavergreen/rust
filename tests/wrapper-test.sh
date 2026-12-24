@@ -77,6 +77,7 @@ mkdir -p "$t/farm2"
 stub_linker "$t/lk/clang++" '"/opt/c/bin/../lib/librecaulk.a"' 0
 stub_linker "$t/sp ace/clang++" '"/opt/c/bin/../lib/librecaulk.a"' 0
 stub_linker "$t/lk/cc-plain" '"/usr/lib/libSystem.dylib"' 0
+stub_linker "$t/lk50/clang++" '"/opt/c/bin/../lib/librecaulk-libsystem.a" "/opt/c/bin/../lib/librecaulk-rest.a"' 0
 stub_linker "$t/lk/cc-refuses" '"unknown argument: -###"' 1
 ln -s "$t/lk/clang++" "$t/farm2/clang++-22"
 D="$t/lk/clang++"
@@ -87,6 +88,7 @@ defers() {
 out="$("$t/native/bin/rustc" -C linker="$D" x.rs)"; defers "case 12 -C linker=<clang22>" "$out"
 out="$("$t/native/bin/rustc" -Clinker="$D" x.rs)"; defers "case 13 -Clinker=<clang22>" "$out"
 out="$("$t/native/bin/rustc" -C "linker=$D" x.rs)"; defers "case 13 -C linker=<clang22> as two arguments" "$out"
+out="$("$t/native/bin/rustc" -C linker="$t/lk50/clang++" x.rs)"; defers "case 13 a clang22 that links Recaulk's halves (22.1.8-mavericks.50 on)" "$out"
 out="$("$t/native/bin/rustc" -C linker="$t/lk/cc-plain" x.rs)"
 case "$out" in *force_load*"-framework -C link-arg=CoreServices"*) : ;; *) fail "case 14 a linker that does not link librecaulk.a gets the force-load and Recaulk's frameworks: $out" ;; esac
 case "$out" in *force_load*"-C link-arg=-lc++abi"*) : ;; *) fail "case 14 a force-loaded librecaulk.a pulls in its C++ catch rules, which call 10.9's libc++abi: $out" ;; esac
