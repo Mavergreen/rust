@@ -1,0 +1,1 @@
+Rust programs link again with the newest Clang, which failed with duplicate symbols.
