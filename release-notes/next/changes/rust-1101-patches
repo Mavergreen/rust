@@ -1,0 +1,1 @@
+Rust 1.101.0 programs on Mac OS X 10.9 still get their full main-thread stack, with the fix moved to where the new Rust keeps that code.
