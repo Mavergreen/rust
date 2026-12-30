@@ -295,12 +295,28 @@ fetch_make() {
 #           in $WORK, made once per pin
 clang_work_copy() {
   _cw="$WORK/clang22-$(tr -d ' \t\n' < "$CLANG_PIN_FILE")"
-  if [ ! -x "$_cw/bin/clang" ]; then
-    for _old in "$WORK"/clang22-*; do [ "$_old" = "$_cw" ] || rm -rf "$_old"; done
-    rm -rf "$_cw" "$_cw.part"; mkdir -p "$WORK"
-    cp -pR "$1" "$_cw.part" && mv "$_cw.part" "$_cw" || { rm -rf "$_cw.part"; echo "FATAL: could not copy $1 to $_cw" >&2; return 1; }
+  _root=$_cw
+  _suffix=
+  if [ -L "$1/bin/llvm-otool" ]; then
+    _suffix=/clang22
+    _parent="$(cd -P "$1/.." && pwd)" || return 1
+    [ -x "$1/bin/llvm-otool" ] && [ -d "$_parent/libcxx22" ] || return 1
+    if [ "$(readlink "$_root/llvm22" || :)" != "$_parent/llvm22" ] ||
+       [ "$(readlink "$_root/libcxx22" || :)" != "$_parent/libcxx22" ]; then
+      rm -rf "$_root"
+    fi
   fi
-  printf '%s\n' "$_cw"
+  if [ ! -x "$_root$_suffix/bin/clang" ]; then
+    for _old in "$WORK"/clang22-*; do [ "$_old" = "$_root" ] || rm -rf "$_old"; done
+    rm -rf "$_root" "$_root.part"; mkdir -p "$WORK"
+    if [ -n "$_suffix" ]; then
+      mkdir "$_root.part" &&
+        ln -s "$_parent/llvm22" "$_root.part/llvm22" &&
+        ln -s "$_parent/libcxx22" "$_root.part/libcxx22" || return 1
+    fi
+    cp -pR "$1" "$_root.part$_suffix" && mv "$_root.part" "$_root" || { rm -rf "$_root.part"; echo "FATAL: could not copy $1 to $_root" >&2; return 1; }
+  fi
+  printf '%s\n' "$_root$_suffix"
 }
 
 # platform: clang-22's clang.cfg links Recaulk into everything it links, rustc and cargo included:
@@ -525,7 +541,8 @@ macho_tools() {
     set -- "$CLANGDIR/bin"
   else
     _pin="$(tr -d ' \t\n' < "${CLANG_PIN_FILE:-/dev/null}" 2>/dev/null)" || _pin=""
-    set -- ${CLANGDIR:+"$CLANGDIR/bin"} ${_pin:+"${WORK_ROOT:-/nonexistent}"/work-*/clang22-"$_pin"/bin} \
+    set -- ${CLANGDIR:+"$CLANGDIR/bin"} ${_pin:+"${WORK_ROOT:-/nonexistent}"/work-*/clang22-"$_pin"/clang22/bin} \
+           ${_pin:+"${WORK_ROOT:-/nonexistent}"/work-*/clang22-"$_pin"/bin} \
            /usr/local/mavergreen/clang22/bin
   fi
   _found=""
