@@ -27,7 +27,9 @@ if [ -n "$PREFIX" ]; then
 else
   RUSTC="$CROSS_STAGE_ROOT$CROSS_PREFIX/bin/rustc"
   [ -x "$RUSTC" ] || { echo "not built -- skipping"; exit 77; }
-  CLANGXX="$WORK/clang22-$(tr -d ' \t\n' < "$CLANG_PIN_FILE")/bin/clang++"
+  copy="$WORK/clang22-$(tr -d ' \t\n' < "$CLANG_PIN_FILE")"
+  [ ! -d "$copy/clang22" ] || copy="$copy/clang22"
+  CLANGXX="$copy/bin/clang++"
 fi
 macho_tools
 

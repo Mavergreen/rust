@@ -14,8 +14,13 @@ scenario() {  # scenario NAME PREINSTALLED CLANG_INSTALL_RC -> prints the sudo l
   for p in $2; do mkdir -p "$MG/$p"; done
   (
     MAVERICKS_CHECK_PREFIX="$MG"; C22="$MG/clang22"; ROOT="$ROOT"; GHLOG="$t/$1/gh"
+    plist_version() { cat "$ROOT/components/clang22/version"; }
+    version_ge() { [ -n "$1" ]; }
     curl() { echo "https://github.com/Mavergreen/longboat/releases/tag/19990101.1"; }
-    gh_pkg() { echo "$*" >> "$GHLOG"; echo "$w/$1.pkg"; }
+    gh_pkg() { echo "$*" >> "$GHLOG"
+      if [ "$3" = siblings ]; then echo "$2 22.1.8-mavericks.7 $2" > "$w/siblings"; echo "$w/siblings"; return; fi
+      case "$3" in libcxx22-*|llvm22-*) echo "$w/$3"; return ;; esac
+       echo "$w/$1.pkg"; }
     sudo() {
       echo "$*" >> "$LOG"
       case "$*" in
@@ -28,20 +33,20 @@ scenario() {  # scenario NAME PREINSTALLED CLANG_INSTALL_RC -> prints the sudo l
     . "$funcs"
     ( clang22 ) >/dev/null 2>&1 || :
     ( uninstall_clang22 ) >/dev/null 2>&1 || :
-  )
+  ) || return 1
   grep 'uninstall' "$LOG" | sed 's|.*uninstall ||' | tr '\n' ' '
 }
 
 got="$(scenario fresh "" 0)"
-[ "$got" = "clang22 sdk10-9 longboat " ] || fail "a fresh box: the run removes everything it installed, got '$got'"
+[ "$got" = "clang22 llvm22 libcxx22 sdk10-9 longboat " ] || fail "a fresh box: the run removes everything it installed, got '$got'"
 lbv="$(tr -d ' \t\n' < "$ROOT/components/longboat/version")"
 grep -qx "longboat $lbv longboat-$lbv.pkg" "$t/fresh/gh" \
   || fail "Longboat comes from the pin in components/longboat/version, never whatever release is newest (asked for: $(grep longboat "$t/fresh/gh"))"
-got="$(scenario haslb "longboat sdk10-9" 0)"
+got="$(scenario haslb "longboat sdk10-9 llvm22 libcxx22" 0)"
 [ "$got" = "clang22 " ] || fail "Longboat and sdk10-9 the user already had must survive the check, got '$got'"
 grep -q 'installer -pkg .*longboat' "$t/haslb/log" && fail "an installed Longboat must not be reinstalled"
 got="$(scenario c22fails "" 1)"
-[ "$got" = "sdk10-9 longboat " ] || fail "a failed clang22 install still cleans up the Longboat and sdk10-9 this run installed, got '$got'"
+[ "$got" = "llvm22 libcxx22 sdk10-9 longboat " ] || fail "a failed clang22 install still cleans up the Longboat and sdk10-9 this run installed, got '$got'"
 got="$(scenario oldsdk "longboat sdk109" 0)"
-[ "$got" = "clang22 sdk10-9 " ] || fail "an SDK left under its earlier name sdk109 does not satisfy clang22 .35, which needs sdk10-9, got '$got'"
+[ "$got" = "clang22 llvm22 libcxx22 sdk10-9 " ] || fail "an SDK left under its earlier name sdk109 does not satisfy clang22 .35, which needs sdk10-9, got '$got'"
 echo "OK check-release-clang22-test"

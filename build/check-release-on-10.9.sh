@@ -176,6 +176,26 @@ clang22() {
     : > "$w/installed-sdk10-9"
   fi
   ct="$(tr -d ' \t\n' < "$ROOT/components/clang22/version")"
+  pins="$(gh_pkg clang-22 "$ct" siblings)" || return 1
+  awk -v v="$ct" 'NR != 1 || NF != 3 || $1 != v { exit 1 }
+    { for (i=2; i<=3; i++) if ($i !~ /^22[.][0-9]+[.][0-9]+-mavericks[.][0-9]+$/) exit 1 }
+    END { if (NR != 1) exit 1 }' "$pins" || return 1
+  read -r compiler llvm runtime < "$pins" || return 1
+  [ "${llvm%-*}" = "${ct%-*}" ] && [ "${runtime%-*}" = "${ct%-*}" ] || return 1
+  for dep in libcxx22 llvm22; do
+    case "$dep" in
+      libcxx22) repo=clang-22; tag=$runtime ;;
+      llvm22) repo=llvm-22; tag=$llvm ;;
+    esac
+    if [ -d "$MG/$dep" ]; then
+      have="$(plist_version "$MG/$dep")"
+      [ -n "$have" ] && version_ge "$have" "$tag" || { echo "need $dep $tag or later"; return 1; }
+      continue
+    fi
+    pkg="$(gh_pkg "$repo" "$tag" "$dep-$tag.pkg")" || return 1
+    sudo installer -pkg "$pkg" -target / || return 1
+    : > "$w/installed-$dep"
+  done
   cp="$(gh_pkg clang-22 "$ct" "mavericks-clang-22-native-$ct.pkg" "clang-22-native-$ct.pkg")" || return 1
   sudo installer -pkg "$cp" -target / || return 1
   : > "$w/installed-clang22"
@@ -236,7 +256,7 @@ minos_sdk() {
 }
 uninstall_clang22() {
   _rc=0
-  for _p in clang22 sdk10-9 longboat; do
+  for _p in clang22 llvm22 libcxx22 sdk10-9 longboat; do
     [ -f "$w/installed-$_p" ] || continue
     sudo /usr/local/bin/mavergreen uninstall "$_p" || _rc=1
   done
